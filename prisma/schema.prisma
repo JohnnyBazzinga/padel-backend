@@ -150,6 +150,9 @@ model User {
   reportsMade       Report[]      @relation("Reporter")
   reportsReceived   Report[]      @relation("Reported")
 
+  // Role invitations created by this user
+  roleInvitationsCreated RoleInvitation[] @relation("RoleInvitationsByUser")
+
   // Stats
   matchesPlayed     Int           @default(0)
   matchesWon        Int           @default(0)
@@ -196,6 +199,27 @@ model UserRole {
   createdAt DateTime @default(now())
 
   @@unique([userId, role])
+}
+
+model RoleInvitation {
+  id            String      @id @default(uuid())
+  email         String
+  role          Role
+  token         String      @unique @default(uuid())
+  note          String?
+  status        InviteStatus @default(PENDING)
+  respondedAt   DateTime?
+  expiresAt     DateTime
+
+  invitedById   String
+  invitedBy     User        @relation("RoleInvitationsByUser", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([email])
+  @@index([invitedById])
+  @@index([status])
 }
 
 // ==================== CLUB & COURTS ====================

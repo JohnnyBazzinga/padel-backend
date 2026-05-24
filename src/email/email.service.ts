@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import { Role } from '@prisma/client';
 
 @Injectable()
 export class EmailService {
@@ -178,6 +179,68 @@ export class EmailService {
     await this.sendEmail(email, `${inviterName} convidou-te para jogar Padel!`, html);
   }
 
+  async sendRoleInviteEmail(
+    email: string,
+    inviterName: string,
+    role: Role,
+    token: string,
+    note?: string | null,
+  ): Promise<void> {
+    const roleLabel = this.getRoleLabel(role);
+    const inviteUrl = `${this.frontendUrl}/roles/invitations?invitation=${token}`;
+
+    const noteSection = note
+      ? `<p><strong>Nota:</strong> ${note}</p>`
+      : '';
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <style>
+          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+          .header { background: linear-gradient(135deg, #2E7D32, #4CAF50); padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
+          .header h1 { color: white; margin: 0; }
+          .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
+          .invite-card { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2E7D32; }
+          .button { display: inline-block; background: #2E7D32; color: white; padding: 15px 30px; text-decoration: none; border-radius: 5px; margin: 10px 0; }
+          .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h1>Convite de Role</h1>
+          </div>
+          <div class="content">
+            <h2>Foste convidado</h2>
+            <p><strong>${inviterName}</strong> convidou-te para ser <strong>${roleLabel}</strong>.</p>
+            <div class="invite-card">
+              <p>
+                <strong>Permissões:</strong>
+              </p>
+              <p>Ao aceitarem o convite, vais ganhar acesso a criação de torneios e gestão de eventos.</p>
+              ${noteSection}
+            </div>
+            <p style="text-align: center;">
+              <a href="${inviteUrl}" class="button">Abrir a app e aceitar</a>
+            </p>
+            <p style="font-size: 12px; color: #666;">
+              O convite expira em 7 dias.
+            </p>
+          </div>
+          <div class="footer">
+            <p>Â© ${new Date().getFullYear()} Padel App. Todos os direitos reservados.</p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    await this.sendEmail(email, `${inviterName} convidou-te para ser ${roleLabel}`, html);
+  }
+
   private async sendEmail(to: string, subject: string, html: string): Promise<void> {
     if (!this.resend) {
       this.logger.log(`[DEV MODE] Email would be sent to: ${to}`);
@@ -197,5 +260,15 @@ export class EmailService {
       this.logger.error(`Failed to send email to ${to}:`, error);
       throw error;
     }
+  }
+
+  private getRoleLabel(role: Role) {
+    if (role === Role.ADMIN) {
+      return 'Administrador';
+    }
+    if (role === Role.CLUB_OWNER) {
+      return 'Organizador';
+    }
+    return role;
   }
 }

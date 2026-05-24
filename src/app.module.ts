@@ -21,6 +21,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { FriendsModule } from './friends/friends.module';
 import { EmailModule } from './email/email.module';
 import { HealthModule } from './health/health.module';
+import { RolesModule } from './roles/roles.module';
 
 @Module({
   imports: [
@@ -55,10 +56,11 @@ import { HealthModule } from './health/health.module';
     RankingsModule,
     ChatModule,
     NotificationsModule,
-    FriendsModule,
-    EmailModule,
-    HealthModule,
-  ],
+        FriendsModule,
+        EmailModule,
+        HealthModule,
+        RolesModule,
+      ],
   providers: [
     {
       provide: APP_GUARD,

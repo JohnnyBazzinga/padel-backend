@@ -1,9 +1,10 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
 
 import { MatchesService } from './matches.service';
 import { CreateMatchDto, SearchMatchesDto, JoinMatchDto, InviteToMatchDto, RecordScoreDto } from './dto';
-import { CurrentUser, JwtPayload, Public } from '../common/decorators';
+import { CurrentUser, JwtPayload, Public, Roles } from '../common/decorators';
 
 @ApiTags('Matches')
 @Controller('matches')
@@ -12,6 +13,7 @@ export class MatchesController {
 
   @Post()
   @ApiBearerAuth()
+  @Roles(Role.CLUB_OWNER, Role.ADMIN)
   @ApiOperation({ summary: 'Create a match' })
   async create(
     @CurrentUser() user: JwtPayload,
