@@ -53,10 +53,20 @@ async function main() {
   });
   console.log('Club Owner created:', clubOwner.email);
 
-  const acShorePassword = await argon2.hash('Owner123!@#');
+  const acShorePassword = await argon2.hash('AcShore!2026Secure9');
   const acShoreOwner = await prisma.user.upsert({
     where: { email: 'ac@shore.pt' },
-    update: {},
+    update: {
+      passwordHash: acShorePassword,
+      isVerified: true,
+      privacyAcceptedAt: new Date(),
+      termsAcceptedAt: new Date(),
+      firstName: 'Ac',
+      lastName: 'Shore',
+      phone: '+351912345679',
+      city: 'Lisboa',
+      skillLevel: SkillLevel.ADVANCED,
+    },
     create: {
       email: 'ac@shore.pt',
       passwordHash: acShorePassword,
