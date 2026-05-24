@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { normalizeApiPrefix, parseCorsOrigins } from './common/config/env';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -12,12 +13,12 @@ async function bootstrap() {
 
   // CORS
   app.enableCors({
-    origin: process.env.CORS_ORIGIN?.split(',') || ['http://localhost:3000'],
+    origin: parseCorsOrigins(process.env.CORS_ORIGIN),
     credentials: true,
   });
 
   // Global prefix
-  const prefix = process.env.API_PREFIX || 'api';
+  const prefix = normalizeApiPrefix(process.env.API_PREFIX);
   app.setGlobalPrefix(prefix);
 
   // Validation
