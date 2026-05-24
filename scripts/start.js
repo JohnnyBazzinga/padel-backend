@@ -77,6 +77,10 @@ function runPrismaMigrateDeploy() {
   return run(prismaBinary, ['migrate', 'deploy', ...prismaSchemaArg], { captureOutput: true });
 }
 
+function runPrismaDbPush() {
+  return run(prismaBinary, ['db', 'push', '--skip-generate', ...prismaSchemaArg], { captureOutput: true });
+}
+
 function logMigrationState(expectedProvider) {
   const currentProvider = extractMigrationLockProvider();
   console.log(
@@ -114,6 +118,18 @@ if (process.env.NODE_ENV !== 'test') {
   if (migrationResult.status !== 0 && isProviderMismatchError(migrationResult.output)) {
     repairMigrationLockProvider(schemaProvider);
     migrationResult = runPrismaMigrateDeploy();
+    if (migrationResult.status !== 0 && isProviderMismatchError(migrationResult.output)) {
+      console.warn(
+        '[startup] migrate deploy still reports provider mismatch, trying db push recovery path.',
+      );
+      const pushResult = runPrismaDbPush();
+      if (pushResult.status !== 0) {
+        console.error('[startup] prisma db push failed after migration provider repair:', pushResult.output || 'unknown');
+        process.exit(pushResult.status || 1);
+      }
+      console.log('[startup] prisma db push recovery completed');
+      migrationResult = { status: 0, output: '' };
+    }
   }
 
   if (migrationResult.status !== 0) {
