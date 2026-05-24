@@ -29,13 +29,16 @@ RUN npm ci --only=production
 
 # Copy Prisma schema and generated client
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder /app/node_modules/.bin/prisma ./node_modules/.bin/prisma
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/prisma ./prisma
 
 # Copy built application
 COPY --from=builder /app/dist ./dist
 
 # Expose port (Railway uses PORT env variable)
-EXPOSE ${PORT:-3000}
+EXPOSE 3000
 
 # Run migrations and start server
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main"]

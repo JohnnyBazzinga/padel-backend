@@ -37,6 +37,20 @@ export class MatchesController {
     return this.matchesService.findMyMatches(user.sub, upcoming !== false);
   }
 
+  @Get('invites')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get my pending match invites' })
+  async getMyInvites(@CurrentUser() user: JwtPayload) {
+    return this.matchesService.getMyInvites(user.email);
+  }
+
+  @Get('invites/:token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get match invite by token' })
+  async getInvite(@CurrentUser() user: JwtPayload, @Param('token') token: string) {
+    return this.matchesService.getInviteByToken(token, user.email);
+  }
+
   @Get(':id')
   @Public()
   @ApiOperation({ summary: 'Get match by ID' })
@@ -74,6 +88,26 @@ export class MatchesController {
     @Body() dto: InviteToMatchDto,
   ) {
     return this.matchesService.invitePlayer(id, dto, user.sub);
+  }
+
+  @Post('invites/:token/accept')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Accept match invite' })
+  async acceptInvite(
+    @CurrentUser() user: JwtPayload,
+    @Param('token') token: string,
+  ) {
+    return this.matchesService.acceptInvite(token, user.sub, user.email);
+  }
+
+  @Post('invites/:token/reject')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reject match invite' })
+  async rejectInvite(
+    @CurrentUser() user: JwtPayload,
+    @Param('token') token: string,
+  ) {
+    return this.matchesService.rejectInvite(token, user.email);
   }
 
   @Patch(':id/score')

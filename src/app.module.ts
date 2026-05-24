@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import * as Joi from 'joi';
+import { RolesGuard } from './common/guards/roles.guard';
 
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 
@@ -33,7 +34,7 @@ import { HealthModule } from './health/health.module';
         JWT_EXPIRES_IN: Joi.number().default(900),
         JWT_REFRESH_SECRET: Joi.string().required(),
         JWT_REFRESH_EXPIRES_IN: Joi.number().default(604800),
-        RATE_LIMIT_TTL: Joi.number().default(60),
+        RATE_LIMIT_TTL: Joi.number().default(60000),
         RATE_LIMIT_MAX: Joi.number().default(100),
       }),
     }),
@@ -62,6 +63,10 @@ import { HealthModule } from './health/health.module';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
     {
       provide: APP_INTERCEPTOR,

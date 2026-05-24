@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ForbiddenException 
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 import { CreateMatchDto, SearchMatchesDto, JoinMatchDto, InviteToMatchDto, RecordScoreDto } from './dto';
-import { MatchStatus, SkillLevel } from '@prisma/client';
+import { MatchStatus, SkillLevel, InviteStatus } from '@prisma/client';
 
 @Injectable()
 export class MatchesService {
@@ -60,12 +60,20 @@ export class MatchesService {
       ];
     }
 
+    const levelOrder = Object.values(SkillLevel) as SkillLevel[];
+    const minIndex = minLevel ? levelOrder.indexOf(minLevel) : -1;
+    const maxIndex = maxLevel ? levelOrder.indexOf(maxLevel) : -1;
+
+    if (minIndex !== -1 && maxIndex !== -1 && minIndex > maxIndex) {
+      throw new BadRequestException('minLevel cannot be greater than maxLevel');
+    }
+
     if (minLevel) {
-      where.minLevel = { gte: this.skillLevelOrder(minLevel) };
+      where.minLevel = { in: levelOrder.slice(minIndex) };
     }
 
     if (maxLevel) {
-      where.maxLevel = { lte: this.skillLevelOrder(maxLevel) };
+      where.maxLevel = { in: levelOrder.slice(0, maxIndex + 1) };
     }
 
     if (date) {
@@ -82,8 +90,14 @@ export class MatchesService {
       this.prisma.match.findMany({
         where,
         include: {
-          players: { include: { user: { select: { id: true, firstName: true, lastName: true, avatarUrl: true, skillLevel: true } } } },
-          court: { include: { club: { select: { id: true, name: true, city: true } } } },
+          players: {
+            include: {
+              user: { select: { id: true, firstName: true, lastName: true, avatarUrl: true, skillLevel: true } },
+            },
+          },
+          court: {
+            include: { club: { select: { id: true, name: true, city: true } } },
+          },
         },
         skip: (page - 1) * limit,
         take: limit,
@@ -116,6 +130,60 @@ export class MatchesService {
     return match;
   }
 
+  async getInviteByToken(token: string, userEmail: string) {
+    const invite = await this.prisma.matchInvite.findUnique({
+      where: { token },
+      include: {
+        match: {
+          include: {
+            players: { include: { user: true } },
+            court: { include: { club: true } },
+          },
+        },
+      },
+    });
+
+    if (!invite) {
+      throw new NotFoundException('Invite not found');
+    }
+
+    if (invite.expiresAt < new Date()) {
+      await this.prisma.matchInvite.update({
+        where: { id: invite.id },
+        data: { status: InviteStatus.EXPIRED },
+      });
+      throw new BadRequestException('Invite has expired');
+    }
+
+    if (invite.status !== InviteStatus.PENDING) {
+      throw new BadRequestException(`Invite is ${invite.status.toLowerCase()}`);
+    }
+
+    if (invite.email.toLowerCase() !== userEmail.toLowerCase()) {
+      throw new ForbiddenException('This invite is not for your account');
+    }
+
+    return invite;
+  }
+
+  async getMyInvites(userEmail: string) {
+    return this.prisma.matchInvite.findMany({
+      where: {
+        email: userEmail.toLowerCase(),
+        status: InviteStatus.PENDING,
+      },
+      include: {
+        match: {
+          include: {
+            players: { include: { user: true } },
+            court: { include: { club: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async findMyMatches(userId: string, upcoming: boolean = true) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -142,6 +210,67 @@ export class MatchesService {
   async join(id: string, dto: JoinMatchDto, userId: string) {
     const match = await this.findOne(id);
 
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, isDeleted: true, isActive: true },
+    });
+
+    if (!user || user.isDeleted || !user.isActive) {
+      throw new BadRequestException('User not found or inactive');
+    }
+
+    if (match.isPrivate) {
+      const acceptedInvite = await this.prisma.matchInvite.findFirst({
+        where: {
+          matchId: id,
+          email: user.email.toLowerCase(),
+          status: InviteStatus.ACCEPTED,
+        },
+      });
+
+      if (!acceptedInvite) {
+        throw new ForbiddenException('This is a private match. You need a valid accepted invite to join.');
+      }
+    }
+
+    return this.joinMatchWithRules(id, match, userId, dto.team, dto.position);
+  }
+
+  async acceptInvite(token: string, userId: string, userEmail: string) {
+    const invite = await this.getInviteByToken(token, userEmail);
+
+    if (invite.match.status === MatchStatus.COMPLETED || invite.match.status === MatchStatus.CANCELLED) {
+      throw new BadRequestException('Match is no longer accepting players');
+    }
+
+    await this.joinMatchWithRules(invite.matchId, invite.match, userId);
+
+    await this.prisma.matchInvite.update({
+      where: { id: invite.id },
+      data: {
+        status: InviteStatus.ACCEPTED,
+        respondedAt: new Date(),
+      },
+    });
+
+    return this.findOne(invite.matchId);
+  }
+
+  async rejectInvite(token: string, userEmail: string) {
+    const invite = await this.getInviteByToken(token, userEmail);
+
+    await this.prisma.matchInvite.update({
+      where: { id: invite.id },
+      data: {
+        status: InviteStatus.REJECTED,
+        respondedAt: new Date(),
+      },
+    });
+
+    return { message: 'Invite rejected' };
+  }
+
+  private async joinMatchWithRules(matchId: string, match: any, userId: string, team: number = 0, position?: string) {
     if (match.status !== MatchStatus.LOOKING_FOR_PLAYERS) {
       throw new BadRequestException('Match is no longer accepting players');
     }
@@ -156,39 +285,41 @@ export class MatchesService {
     }
 
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (user) {
-      const userLevel = this.skillLevelOrder(user.skillLevel);
-      const minLevel = this.skillLevelOrder(match.minLevel);
-      const maxLevel = this.skillLevelOrder(match.maxLevel);
-
-      if (userLevel < minLevel || userLevel > maxLevel) {
-        throw new BadRequestException('Your skill level does not match the requirements');
-      }
+    if (!user || user.isDeleted || !user.isActive) {
+      throw new NotFoundException('User not found');
     }
 
-    const player = await this.prisma.matchPlayer.create({
+    const userLevel = this.skillLevelOrder(user.skillLevel);
+    const minLevel = this.skillLevelOrder(match.minLevel);
+    const maxLevel = this.skillLevelOrder(match.maxLevel);
+
+    if (userLevel < minLevel || userLevel > maxLevel) {
+      throw new BadRequestException('Your skill level does not match the requirements');
+    }
+
+    await this.prisma.matchPlayer.create({
       data: {
-        matchId: id,
+        matchId,
         userId,
-        team: dto.team || 0,
-        position: dto.position,
+        team,
+        position,
         confirmedAt: new Date(),
       },
     });
 
     const updatedMatch = await this.prisma.match.findUnique({
-      where: { id },
+      where: { id: matchId },
       include: { players: true },
     });
 
     if (updatedMatch && updatedMatch.players.length >= match.playersNeeded) {
       await this.prisma.match.update({
-        where: { id },
+        where: { id: matchId },
         data: { status: MatchStatus.FULL },
       });
     }
 
-    return this.findOne(id);
+    return this.findOne(matchId);
   }
 
   async leave(id: string, userId: string) {
@@ -225,10 +356,36 @@ export class MatchesService {
       throw new ForbiddenException('Only the organizer can invite players');
     }
 
+    const email = dto.email.toLowerCase();
+
+    if (match.status !== MatchStatus.LOOKING_FOR_PLAYERS) {
+      throw new BadRequestException('Match is no longer accepting invites');
+    }
+
+    const invitedUser = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (invitedUser && match.players.some((p) => p.userId === invitedUser.id)) {
+      throw new BadRequestException('This user is already in this match');
+    }
+
+    const existingInvite = await this.prisma.matchInvite.findFirst({
+      where: {
+        matchId: id,
+        email,
+        status: InviteStatus.PENDING,
+      },
+    });
+
+    if (existingInvite) {
+      throw new BadRequestException('This email already has a pending invite for this match');
+    }
+
     const invite = await this.prisma.matchInvite.create({
       data: {
         matchId: id,
-        email: dto.email,
+        email,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
     });
@@ -236,7 +393,7 @@ export class MatchesService {
     const inviter = await this.prisma.user.findUnique({ where: { id: userId } });
 
     await this.emailService.sendMatchInviteEmail(
-      dto.email,
+      email,
       inviter?.firstName || 'Um jogador',
       {
         date: match.date.toLocaleDateString('pt-PT'),

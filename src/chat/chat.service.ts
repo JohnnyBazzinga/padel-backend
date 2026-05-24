@@ -30,15 +30,41 @@ export class ChatService {
       orderBy: { lastMessageAt: 'desc' },
     });
 
-    return conversations.map((conv) => ({
-      ...conv,
-      otherUser: conv.participant1Id === userId ? conv.participant2 : conv.participant1,
-      lastMessage: conv.messages[0] || null,
-      unreadCount: 0,
-    }));
+    const conversationsWithUnread = await Promise.all(
+      conversations.map(async (conv) => {
+        const unreadCount = await this.prisma.chatMessage.count({
+          where: {
+            conversationId: conv.id,
+            senderId: { not: userId },
+            status: { not: ChatMessageStatus.READ },
+          },
+        });
+
+        return {
+          ...conv,
+          otherUser: conv.participant1Id === userId ? conv.participant2 : conv.participant1,
+          lastMessage: conv.messages[0] || null,
+          unreadCount,
+        };
+      }),
+    );
+
+    return conversationsWithUnread;
   }
 
   async getOrCreateConversation(userId: string, otherUserId: string) {
+    if (userId === otherUserId) {
+      throw new ForbiddenException('Cannot create conversation with yourself');
+    }
+
+    const otherUser = await this.prisma.user.findUnique({
+      where: { id: otherUserId },
+    });
+
+    if (!otherUser || otherUser.isDeleted || !otherUser.isActive) {
+      throw new NotFoundException('User not found');
+    }
+
     const [id1, id2] = [userId, otherUserId].sort();
 
     let conversation = await this.prisma.conversation.findFirst({
@@ -141,11 +167,23 @@ export class ChatService {
   }
 
   async markAsRead(conversationId: string, userId: string) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Conversation not found');
+    }
+
+    if (conversation.participant1Id !== userId && conversation.participant2Id !== userId) {
+      throw new ForbiddenException('Not authorized to access this conversation');
+    }
+
     await this.prisma.chatMessage.updateMany({
       where: {
         conversationId,
         senderId: { not: userId },
-        status: { not: ChatMessageStatus.READ },
+        status: { in: [ChatMessageStatus.SENT, ChatMessageStatus.DELIVERED] },
       },
       data: {
         status: ChatMessageStatus.READ,

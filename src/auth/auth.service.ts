@@ -8,7 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
-import { v4 as uuidv4 } from 'uuid';
+import { randomBytes, createHash } from 'crypto';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
@@ -17,8 +17,6 @@ import { Role } from '@prisma/client';
 
 @Injectable()
 export class AuthService {
-  private resetTokens = new Map<string, { email: string; expiresAt: Date }>();
-
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
@@ -69,7 +67,7 @@ export class AuthService {
       include: { roles: true },
     });
 
-    if (!user || user.isDeleted) {
+    if (!user || user.isDeleted || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -98,9 +96,9 @@ export class AuthService {
         include: { roles: true },
       });
 
-      if (!user || user.isDeleted) {
-        throw new UnauthorizedException('User not found');
-      }
+    if (!user || user.isDeleted || !user.isActive) {
+      throw new UnauthorizedException('User not found');
+    }
 
       const tokens = await this.generateTokens(user.id, user.email, user.roles.map((r) => r.role));
 
@@ -115,14 +113,25 @@ export class AuthService {
       where: { email: email.toLowerCase() },
     });
 
-    if (!user || user.isDeleted) {
+    if (!user || user.isDeleted || !user.isActive) {
       return { message: 'If the email exists, a reset link will be sent' };
     }
 
-    const token = uuidv4();
+    const token = randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    const tokenHash = this.hashToken(token);
 
-    this.resetTokens.set(token, { email: user.email, expiresAt });
+    await this.prisma.passwordResetToken.deleteMany({
+      where: { OR: [{ userId: user.id }, { expiresAt: { lt: new Date() } }] },
+    });
+
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        token: tokenHash,
+        expiresAt,
+      },
+    });
 
     await this.emailService.sendPasswordResetEmail(user.email, user.firstName || 'User', token);
 
@@ -130,20 +139,31 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
-    const tokenData = this.resetTokens.get(dto.token);
+    const tokenHash = this.hashToken(dto.token);
+    const tokenData = await this.prisma.passwordResetToken.findFirst({
+      where: {
+        token: tokenHash,
+        usedAt: null,
+        expiresAt: { gte: new Date() },
+      },
+      include: { user: true },
+    });
 
-    if (!tokenData || tokenData.expiresAt < new Date()) {
+    if (!tokenData) {
       throw new BadRequestException('Invalid or expired token');
     }
 
     const passwordHash = await argon2.hash(dto.password);
 
     await this.prisma.user.update({
-      where: { email: tokenData.email },
+      where: { id: tokenData.userId },
       data: { passwordHash },
     });
 
-    this.resetTokens.delete(dto.token);
+    await this.prisma.passwordResetToken.update({
+      where: { id: tokenData.id },
+      data: { usedAt: new Date() },
+    });
 
     return { message: 'Password reset successfully' };
   }
@@ -153,7 +173,7 @@ export class AuthService {
       where: { id: userId },
     });
 
-    if (!user) {
+    if (!user || user.isDeleted || !user.isActive) {
       throw new NotFoundException('User not found');
     }
 
@@ -193,5 +213,9 @@ export class AuthService {
       ...rest,
       roles: user.roles.map((r: any) => r.role),
     };
+  }
+
+  private hashToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
   }
 }

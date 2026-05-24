@@ -28,3 +28,6 @@ coverage/
 
 # Prisma
 prisma/migrations/.env
+
+# Ignore accidental Windows reserved placeholder names
+nul

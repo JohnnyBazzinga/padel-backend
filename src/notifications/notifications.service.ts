@@ -33,10 +33,18 @@ export class NotificationsService {
     return {
       data: notifications.map((n) => ({
         ...n,
-        data: n.data ? JSON.parse(n.data) : null,
+        data: n.data ? this.safeJsonParse(n.data) : null,
       })),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit), unreadCount },
     };
+  }
+
+  private safeJsonParse(value: string) {
+    try {
+      return JSON.parse(value);
+    } catch (error) {
+      return null;
+    }
   }
 
   async markAsRead(notificationId: string, userId: string) {
