@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { InviteStatus, Role } from '@prisma/client';
+import { InviteStatus, Prisma, Role } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
@@ -202,7 +202,7 @@ export class RolesService {
     return this.markInviteHandled(invitationId, InviteStatus.REJECTED);
   }
 
-  private async handleResponseByEmail(invitationId: string, userEmail: string, status: InviteStatus.REJECTED) {
+  private async handleResponseByEmail(invitationId: string, userEmail: string, status: InviteStatus) {
     const invitation = await this.findInvitationForLookup({ id: invitationId, email: userEmail });
 
     if (invitation.status !== InviteStatus.PENDING) {
@@ -223,7 +223,7 @@ export class RolesService {
     return this.markInviteHandled(invitationId, status);
   }
 
-  private async markInviteHandled(invitationId: string, status: InviteStatus.ACCEPTED | InviteStatus.REJECTED) {
+  private async markInviteHandled(invitationId: string, status: InviteStatus) {
     return this.prisma.roleInvitation.update({
       where: { id: invitationId },
       data: {
@@ -238,14 +238,13 @@ export class RolesService {
   }
 
   private async findInvitationForLookup(params: { id?: string; token?: string; email?: string }) {
-    const where: { id?: string; token?: string } = {};
+    if (!params.id && !params.token) {
+      throw new BadRequestException('Invitation id or token is required');
+    }
 
-    if (params.id) {
-      where.id = params.id;
-    }
-    if (params.token) {
-      where.token = params.token;
-    }
+    const where: Prisma.RoleInvitationWhereUniqueInput = params.id
+      ? { id: params.id }
+      : { token: params.token! };
 
     const invitation = await this.prisma.roleInvitation.findUnique({
       where,
