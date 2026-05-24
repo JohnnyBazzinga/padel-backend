@@ -65,7 +65,7 @@ function repairMigrationLockProvider(expectedProvider) {
     return;
   }
 
-  writeFileSync(migrationLockPath, `provider = "${expectedProvider}"\\n`, 'utf8');
+  writeFileSync(migrationLockPath, `provider = "${expectedProvider}"\n`, 'utf8');
   console.log(`[startup] Rewrote migration_lock provider from "${current || '<missing>'}" to "${expectedProvider}".`);
 }
 
