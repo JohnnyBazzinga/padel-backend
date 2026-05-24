@@ -53,6 +53,28 @@ async function main() {
   });
   console.log('Club Owner created:', clubOwner.email);
 
+  const acShorePassword = await argon2.hash('Owner123!@#');
+  const acShoreOwner = await prisma.user.upsert({
+    where: { email: 'ac@shore.pt' },
+    update: {},
+    create: {
+      email: 'ac@shore.pt',
+      passwordHash: acShorePassword,
+      firstName: 'Ac',
+      lastName: 'Shore',
+      phone: '+351912345679',
+      city: 'Lisboa',
+      skillLevel: SkillLevel.ADVANCED,
+      isVerified: true,
+      privacyAcceptedAt: new Date(),
+      termsAcceptedAt: new Date(),
+      roles: {
+        create: { role: Role.CLUB_OWNER },
+      },
+    },
+  });
+  console.log('Test organizer created:', acShoreOwner.email);
+
   // Create Players
   const playerPassword = await argon2.hash('Player123!@#');
   const players: User[] = [];
