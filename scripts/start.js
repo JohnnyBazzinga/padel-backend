@@ -5,8 +5,10 @@ const { join } = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const prismaBinary = './node_modules/.bin/prisma';
-const schemaPath = join(process.cwd(), 'prisma', 'schema.prisma');
-const migrationLockPath = join(process.cwd(), 'prisma', 'migrations', 'migration_lock.toml');
+const scriptDir = __dirname;
+const schemaPath = join(scriptDir, '..', 'prisma', 'schema.prisma');
+const migrationLockPath = join(scriptDir, '..', 'prisma', 'migrations', 'migration_lock.toml');
+const prismaSchemaArg = ['--schema', schemaPath];
 
 function stripWrappingQuotes(value) {
   if (!value) {
@@ -43,22 +45,43 @@ function extractSchemaProvider() {
   return match?.[1] || null;
 }
 
+function extractMigrationLockProvider() {
+  if (!existsSync(migrationLockPath)) {
+    return null;
+  }
+
+  const lockContent = readFileSync(migrationLockPath, 'utf8');
+  const match = lockContent.match(/provider\s*=\s*"(.*?)"/m);
+  return match?.[1] || null;
+}
+
 function repairMigrationLockProvider(expectedProvider) {
   if (!expectedProvider) {
     return;
   }
 
-  if (!existsSync(migrationLockPath)) {
-    return;
-  }
-
-  const lockContent = readFileSync(migrationLockPath, 'utf8');
-  if (lockContent.includes(`provider = "${expectedProvider}"`)) {
+  const current = extractMigrationLockProvider();
+  if (current === expectedProvider) {
     return;
   }
 
   writeFileSync(migrationLockPath, `provider = "${expectedProvider}"\\n`, 'utf8');
-  console.log(`[startup] Rewrote migration_lock provider to "${expectedProvider}".`);
+  console.log(`[startup] Rewrote migration_lock provider from "${current || '<missing>'}" to "${expectedProvider}".`);
+}
+
+function isProviderMismatchError(output) {
+  return /PROVIDER NOT FOUND/i.test(output) || /migration_lock.toml.*provider/i.test(output);
+}
+
+function runPrismaMigrateDeploy() {
+  return run(prismaBinary, ['migrate', 'deploy', ...prismaSchemaArg], { captureOutput: true });
+}
+
+function logMigrationState(expectedProvider) {
+  const currentProvider = extractMigrationLockProvider();
+  console.log(
+    `[startup] Migration diagnostics: schema=${expectedProvider || '<unknown>'} lock=${currentProvider || '<missing>'}`,
+  );
 }
 
 function run(command, args, options = {}) {
@@ -80,26 +103,17 @@ function run(command, args, options = {}) {
   return { status: result.status ?? 0, output };
 }
 
-function runPrismaMigrateDeploy() {
-  const output = run(prismaBinary, ['migrate', 'deploy'], { captureOutput: true });
-  return output;
-}
-
 syncEnvValues();
 
 if (process.env.NODE_ENV !== 'test') {
   const schemaProvider = extractSchemaProvider();
-  if (schemaProvider) {
-    repairMigrationLockProvider(schemaProvider);
-  }
+  logMigrationState(schemaProvider);
+  repairMigrationLockProvider(schemaProvider);
 
   let migrationResult = runPrismaMigrateDeploy();
-  if (migrationResult.status !== 0 && /<PROVIDER NOT FOUND>/i.test(migrationResult.output)) {
-    const lockIssueProvider = schemaProvider;
-    if (lockIssueProvider) {
-      repairMigrationLockProvider(lockIssueProvider);
-      migrationResult = runPrismaMigrateDeploy();
-    }
+  if (migrationResult.status !== 0 && isProviderMismatchError(migrationResult.output)) {
+    repairMigrationLockProvider(schemaProvider);
+    migrationResult = runPrismaMigrateDeploy();
   }
 
   if (migrationResult.status !== 0) {
