@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Body, Query, Param } from '@nestjs/common';
+import { Controller, Get, Patch, Body, Query, Param, Post } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 
 import { UsersService } from './users.service';
@@ -39,6 +39,24 @@ export class UsersController {
   @ApiOperation({ summary: 'Get user by ID' })
   async getUser(@Param('id') id: string) {
     return this.usersService.findById(id);
+  }
+
+  @Post(':id/follow')
+  @ApiOperation({ summary: 'Follow user' })
+  async followUser(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.usersService.followUser(user.sub, id);
+  }
+
+  @Post(':id/unfollow')
+  @ApiOperation({ summary: 'Unfollow user' })
+  async unfollowUser(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.usersService.unfollowUser(user.sub, id);
+  }
+
+  @Post(':id/follow-toggle')
+  @ApiOperation({ summary: 'Toggle follow user' })
+  async toggleFollowUser(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.usersService.toggleFollowUser(user.sub, id);
   }
 
   @Get(':id/stats')

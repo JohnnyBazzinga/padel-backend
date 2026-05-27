@@ -60,6 +60,21 @@ export class UpdateUserDto {
   @Min(0)
   @Max(50)
   yearsPlaying?: number;
+
+  @ApiPropertyOptional({ description: 'Estado social atual do utilizador (ex: a_jogar, a_procurar_parceiro, offline)' })
+  @IsOptional()
+  @IsString()
+  availabilityStatus?: string;
+
+  @ApiPropertyOptional({ description: 'Alias legado para estado social (preferir availabilityStatus)' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional({ description: 'Alias legado para estado social (preferir availabilityStatus)' })
+  @IsOptional()
+  @IsString()
+  availability?: string;
 }
 
 export class SearchUsersDto {

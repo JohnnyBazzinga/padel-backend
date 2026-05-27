@@ -22,6 +22,7 @@ import { FriendsModule } from './friends/friends.module';
 import { EmailModule } from './email/email.module';
 import { HealthModule } from './health/health.module';
 import { RolesModule } from './roles/roles.module';
+import { PostsModule } from './posts/posts.module';
 
 @Module({
   imports: [
@@ -56,10 +57,11 @@ import { RolesModule } from './roles/roles.module';
     RankingsModule,
     ChatModule,
     NotificationsModule,
-        FriendsModule,
-        EmailModule,
-        HealthModule,
-        RolesModule,
+    FriendsModule,
+    EmailModule,
+    HealthModule,
+    RolesModule,
+    PostsModule,
       ],
   providers: [
     {

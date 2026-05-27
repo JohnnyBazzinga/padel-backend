@@ -112,6 +112,7 @@ model User {
   dateOfBirth   DateTime?
   city          String?
   country       String?     @default("Portugal")
+  availabilityStatus String?  @default("offline")
 
   // Padel specific
   skillLevel    SkillLevel  @default(BEGINNER)
@@ -135,6 +136,11 @@ model User {
   friendsReceived   Friendship[] @relation("FriendReceiver")
   rankings      Ranking[]
   tournamentPlayers TournamentPlayer[]
+  posts         Post[]
+  postLikes     PostLike[]
+  postComments  PostComment[]
+  followers     UserFollow[] @relation("UserFollowers")
+  following     UserFollow[] @relation("UserFollowing")
 
   // Chat
   conversationsAs1  Conversation[] @relation("Participant1")
@@ -558,6 +564,81 @@ model Friendship {
   updatedAt     DateTime    @updatedAt
 
   @@unique([initiatorId, receiverId])
+}
+
+model UserFollow {
+  id          String    @id @default(uuid())
+  followerId  String
+  followingId String
+  follower    User      @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User      @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+}
+
+model Post {
+  id        String   @id @default(uuid())
+  authorId  String
+  content   String?
+  isDeleted Boolean  @default(false)
+
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media     PostMedia[]
+  likes     PostLike[]
+  comments  PostComment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId])
+  @@index([createdAt])
+  @@index([isDeleted])
+}
+
+model PostMedia {
+  id      String @id @default(uuid())
+  postId  String
+  url     String
+  type    String @default("image")
+
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([postId])
+}
+
+model PostLike {
+  id      String @id @default(uuid())
+  postId  String
+  userId  String
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
+}
+
+model PostComment {
+  id      String @id @default(uuid())
+  postId  String
+  userId  String
+  text    String
+
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([postId])
+  @@index([userId])
 }
 
 // ==================== CHAT ====================
